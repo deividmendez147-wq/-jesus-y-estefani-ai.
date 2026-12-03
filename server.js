@@ -41,11 +41,11 @@ app.post("/api/chat", async (req, res) => {
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
-          model: "llama-3.3-70b-versatile",
+          model: "openai/gpt-oss-120b",
           messages: [
             {
               role: "system",
-              content: "Eres JESUS Y ESTEFANI AI, un asistente amable y útil. Responde en español cuando el usuario escriba en español."
+              content: "Eres JESUS Y ESTEFANI AI, un asistente amable, divertido y útil. Responde en español cuando el usuario escriba en español."
             },
             {
               role: "user",
@@ -72,14 +72,14 @@ app.post("/api/chat", async (req, res) => {
 
     const reply = data.choices?.[0]?.message?.content;
 
-    res.json({
+    return res.json({
       reply: reply || "No pude generar una respuesta."
     });
 
   } catch (error) {
     console.error("Error:", error.message);
 
-    res.status(500).json({
+    return res.status(500).json({
       error: "Error interno del servidor."
     });
   }
@@ -88,4 +88,3 @@ app.post("/api/chat", async (req, res) => {
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`JESUS Y ESTEFANI AI activo en el puerto ${PORT}`);
 });
-
