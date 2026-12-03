@@ -23,7 +23,7 @@ app.post("/api/chat", async (req, res) => {
   const message = String(req.body?.message || "").trim();
   if (!message) return res.status(400).json({ error: "Escribe un mensaje." });
 
-  const apiKey = process.env.OPENAI_API_KEY;
+  const apiKey = process.env.GROQ_API_KEY;
   if (!apiKey) {
     return res.status(503).json({
       error: "El servidor está activo, pero falta configurar la IA. Pide ayuda a un adulto de confianza para configurar la clave privada en Render."
