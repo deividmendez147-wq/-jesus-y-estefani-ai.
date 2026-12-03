@@ -1,6 +1,7 @@
 
 const express = require("express");
 const path = require("path");
+const crypto = require("crypto");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -8,8 +9,33 @@ const PORT = process.env.PORT || 3000;
 app.use(express.json({ limit: "1mb" }));
 app.use(express.static(__dirname));
 
+// Memoria temporal de conversaciones
+const conversations = new Map();
+const MAX_MESSAGES = 12;
+const MAX_CONVERSATIONS = 500;
+
+function getConversationId(req, res) {
+  const cookie = req.headers.cookie || "";
+  const match = cookie.match(/(?:^|;\s*)jesus_estefani_session=([a-f0-9-]+)/i);
+
+  if (match) return match[1];
+
+  const id = crypto.randomUUID();
+
+  res.setHeader(
+    "Set-Cookie",
+    `jesus_estefani_session=${id}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000`
+  );
+
+  return id;
+}
+
 app.get("/", (_req, res) => {
-  res.sendFile(path.join(__dirname, "index.html"));
+  res.sendFile(path.join(__dirname, "index.html"), (err) => {
+    if (err && !res.headersSent) {
+      res.status(404).send("No se encontró index.html.");
+    }
+  });
 });
 
 app.get("/api/health", (_req, res) => {
@@ -20,7 +46,9 @@ app.post("/api/chat", async (req, res) => {
   const message = String(req.body?.message || "").trim();
 
   if (!message) {
-    return res.status(400).json({ error: "Escribe un mensaje." });
+    return res.status(400).json({
+      error: "Escribe un mensaje."
+    });
   }
 
   const apiKey = process.env.GROQ_API_KEY;
@@ -30,6 +58,21 @@ app.post("/api/chat", async (req, res) => {
       error: "Falta configurar GROQ_API_KEY en Render."
     });
   }
+
+  const conversationId = getConversationId(req, res);
+  const history = conversations.get(conversationId) || [];
+
+  const messages = [
+    {
+      role: "system",
+      content: "Tu nombre es JESUS Y ESTEFANI AI. Eres alegre, ingenioso, creativo, paciente y directo. Hablas en español mexicano natural cuando el usuario habla español. Usas humor ligero y algunos emojis. Explicas paso a paso con respuestas claras y breves. Nunca humillas al usuario. Recuerda el contexto usando los mensajes anteriores. Si no sabes algo, dilo con honestidad."
+    },
+    ...history,
+    {
+      role: "user",
+      content: message
+    }
+  ];
 
   try {
     const response = await fetch(
@@ -42,16 +85,7 @@ app.post("/api/chat", async (req, res) => {
         },
         body: JSON.stringify({
           model: "openai/gpt-oss-120b",
-          messages: [
-            {
-              role: "system",
-              content: "Eres JESUS Y ESTEFANI AI, un asistente amable, divertido y útil. Responde en español cuando el usuario escriba en español."
-            },
-            {
-              role: "user",
-              content: message
-            }
-          ],
+          messages,
           max_completion_tokens: 700
         })
       }
@@ -62,7 +96,7 @@ app.post("/api/chat", async (req, res) => {
     if (!response.ok) {
       console.error("Groq API error:", {
         status: response.status,
-        message: data?.error?.message
+        message: data?.error?.message || "Error desconocido"
       });
 
       return res.status(502).json({
@@ -70,17 +104,37 @@ app.post("/api/chat", async (req, res) => {
       });
     }
 
-    const reply = data.choices?.[0]?.message?.content;
+    const reply = data?.choices?.[0]?.message?.content?.trim();
 
-    return res.json({
-      reply: reply || "No pude generar una respuesta."
-    });
+    if (!reply) {
+      return res.status(502).json({
+        error: "La IA no devolvió una respuesta."
+      });
+    }
+
+    const updatedHistory = [
+      ...history,
+      { role: "user", content: message },
+      { role: "assistant", content: reply }
+    ].slice(-MAX_MESSAGES);
+
+    if (
+      conversations.size >= MAX_CONVERSATIONS &&
+      !conversations.has(conversationId)
+    ) {
+      const oldestId = conversations.keys().next().value;
+      if (oldestId) conversations.delete(oldestId);
+    }
+
+    conversations.set(conversationId, updatedHistory);
+
+    return res.json({ reply });
 
   } catch (error) {
-    console.error("Error:", error.message);
+    console.error("Error de conexión:", error.message);
 
     return res.status(500).json({
-      error: "Error interno del servidor."
+      error: "Error interno al conectar con Groq."
     });
   }
 });
